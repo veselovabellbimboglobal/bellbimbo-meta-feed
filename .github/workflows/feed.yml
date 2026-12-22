@@ -46,12 +46,19 @@ jobs:
       - name: Гейт публикации (структура, дубли id, объём)
         run: python gate.py
 
-      - name: Опубликовать фид и сохранить кеш проверки фото
+      - name: Опубликовать фид (с сохранением предыдущей версии) и кеш проверки фото
         run: |
+          # перед каждым обновлением сохраняем предыдущую версию фида в архив
+          mkdir -p docs/archive
+          if [ -f docs/facebook-feed.csv ]; then
+            cp docs/facebook-feed.csv "docs/archive/facebook-feed-$(date -u +%Y-%m-%d_%H%M).csv"
+          fi
           cp bellbimbo-meta-feed.csv docs/facebook-feed.csv
+          # храним последние 30 архивных версий, старые убираем
+          ls -1t docs/archive/facebook-feed-*.csv 2>/dev/null | tail -n +31 | xargs -r rm -f
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/facebook-feed.csv
+          git add docs/facebook-feed.csv docs/archive
           [ -f img_check.json ] && git add img_check.json || true
           if git diff --cached --quiet; then
             echo "Изменений в фиде нет — коммит не нужен."
