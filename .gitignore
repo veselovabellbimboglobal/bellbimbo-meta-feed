@@ -1,0 +1,7 @@
+# локальный кеш страниц и промежуточные файлы сборки (между запусками не хранятся)
+pages/
+bellbimbo-meta-feed.csv
+feed_state.json
+verify.json
+__pycache__/
+*.pyc

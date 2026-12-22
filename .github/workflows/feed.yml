@@ -1,0 +1,66 @@
+name: Сборка фида Meta
+
+on:
+  schedule:
+    - cron: '0 3 * * *'   # 06:00 по Минску (после ночного обмена сайта с 1С)
+  workflow_dispatch:        # ручной запуск кнопкой
+
+permissions:
+  contents: write           # чтобы коммитить готовый фид и кеш проверки фото обратно в репозиторий
+
+concurrency:
+  group: feed
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150     # полная сборка с проверкой фото ~95 мин, берём с запасом
+    steps:
+      - name: Забрать репозиторий
+        uses: actions/checkout@v4
+
+      - name: Поставить Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Установить зависимости
+        run: pip install -r requirements.txt
+
+      - name: Проверить, что сайт отвечает серверам GitHub
+        run: |
+          code=$(curl -s -o /dev/null -w "%{http_code}" -A "Mozilla/5.0" https://bellbimbo.by/catalog/devochkam/)
+          echo "bellbimbo.by ответил кодом: $code"
+          if [ "$code" != "200" ]; then
+            echo "Сайт не ответил 200 серверам GitHub (код $code) — возможно, блокировка по стране. Останавливаюсь, старый фид не трогаю."
+            exit 1
+          fi
+
+      - name: Собрать фид
+        run: python build_feed.py --fresh --check-images
+
+      - name: Проверить готовый фид по сайту
+        run: python verify_feed.py
+
+      - name: Гейт публикации (структура, дубли id, объём)
+        run: python gate.py
+
+      - name: Опубликовать фид и сохранить кеш проверки фото
+        run: |
+          cp bellbimbo-meta-feed.csv docs/facebook-feed.csv
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/facebook-feed.csv
+          [ -f img_check.json ] && git add img_check.json || true
+          if git diff --cached --quiet; then
+            echo "Изменений в фиде нет — коммит не нужен."
+            exit 0
+          fi
+          git commit -m "Обновление фида $(date -u +%Y-%m-%d) [skip ci]"
+          for i in 1 2 3; do
+            git push && break
+            echo "push не прошёл, подтягиваю и пробую снова ($i)"
+            git pull --rebase --autostash || true
+            sleep 5
+          done
